@@ -1,99 +1,75 @@
 # Binance Futures Leaderboard Scraper
 
-A simple Python bot to scrape trader data from the Binance Futures Leaderboard using the Scrapling library.
+A Python command-line scraper for profile details, leaderboard statistics, and position rows shown on Binance's Futures Leaderboard user page. It uses Scrapling's `StealthyFetcher`; it is not an exchange API client or a trading bot.
 
-## Features
+## Inputs
 
-- Extracts trader nickname and statistics
-- Collects position history data
-- Saves data in both JSON and CSV formats
-- Uses Scrapling's StealthyFetcher for stealthy web scraping
-- Adaptive scraping that survives website design changes
+The scraper needs an encrypted user ID (`encryptedUid`) from the leaderboard page. It does not require Binance API credentials. It reads the public page over the network and extracts the content available in the page's profile and positions table. Extracted statistic and position values are kept as page text, not converted into normalized numeric fields.
 
-## Requirements
-
-- Python 3.7+
-
-## Installation
-
-1. Clone this repository
-2. Create and activate a virtual environment:
-```bash
-python3 -m venv venv
-source venv/bin/activate
-```
-3. Install the required dependencies:
-```bash
-pip install -r requirements.txt
-```
-
-## Usage
-
-Run the script with the encrypted UID of the trader you want to scrape:
+Install the pinned dependencies with Python and pip:
 
 ```bash
-python binance_scraper.py --uid 14EA12E7412DC5A21DFF5E7EAC6013B9
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-### Command-line Arguments (Basic Scraper)
+`requirements.txt` pins `scrapling==0.3.1` and `schedule==1.2.1`.
 
-- `--uid`: (Required) Encrypted UID of the trader to scrape
-- `--output`: (Optional) Output filename prefix (default: "trader_data")
+## Scrape one user
 
-Example:
+`binance_scraper.py` accepts one required encrypted UID and an optional filename prefix:
 
 ```bash
-python binance_scraper.py --uid 14EA12E7412DC5A21DFF5E7EAC6013B9 --output trader1
+python binance_scraper.py --uid ENCRYPTED_UID --output trader_1
 ```
 
-### Advanced Scraper
+Arguments:
 
-For more features, use the advanced scraper:
+| Argument | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `--uid` | Yes | None | Encrypted UID to scrape. |
+| `--output` | No | `trader_data` | Output filename prefix, without an extension. Files are written in the current directory. |
+
+The command writes `trader_1.json` and, when position rows were found, `trader_1_positions.csv`. The basic scraper does not create parent directories for the output prefix.
+
+## Scrape multiple users or schedule runs
+
+`advanced_scraper.py` accepts IDs directly, from a text file, or from both sources:
 
 ```bash
-python advanced_scraper.py --uids 14EA12E7412DC5A21DFF5E7EAC6013B9 --schedule 6
+python advanced_scraper.py --uids UID_ONE UID_TWO --output-dir results
+python advanced_scraper.py --uid-file uids.txt --output-dir results
+python advanced_scraper.py --uids UID_ONE --output-dir results --schedule 6
 ```
 
-### Command-line Arguments (Advanced Scraper)
+A UID file contains one encrypted UID per line; blank lines are ignored. The advanced scraper removes duplicates and creates the output directory if it does not exist.
 
-- `--uids`: List of encrypted UIDs to scrape
-- `--uid-file`: File containing encrypted UIDs (one per line)
-- `--output-dir`: Output directory for data files (default: "data")
-- `--schedule`: Schedule scraping every N hours
+| Argument | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `--uids` | No | None | One or more encrypted UIDs. |
+| `--uid-file` | No | None | Text file with one UID per line. |
+| `--output-dir` | No | `data` | Directory for output files. |
+| `--schedule` | No | None | Repeat scraping every N hours. A scheduled run executes once immediately, then repeats at the interval. |
 
-Example:
+If neither `--uids` nor `--uid-file` is supplied, the current script falls back to a UID embedded in its source. Pass the intended UID or file explicitly to avoid scraping an unintended profile. Press `Ctrl+C` to stop scheduled scraping.
 
-```bash
-python advanced_scraper.py --uids 14EA12E7412DC5A21DFF5E7EAC6013B9 ANOTHER_UID --output-dir results --schedule 12
-```
+An unscheduled run writes timestamped files in the output directory. A single UID produces `trader_data_<uid>_<timestamp>.json` and `trader_positions_<uid>_<timestamp>.csv`. Multiple UIDs produce `traders_data_<timestamp>.json` and `traders_positions_<timestamp>.csv`. Scheduled runs use the plural filenames. Timestamps use the local clock in `YYYYMMDD_HHMMSS` format.
 
-## Output
+## Outputs
 
-The script generates two files:
-- `trader_data.json`: Complete trader data including profile and positions
-- `trader_data_positions.csv`: Position history in CSV format for easy analysis
+JSON contains one user record with these fields:
 
-## How It Works
+- `encrypted_uid`: input UID.
+- `timestamp`: time the scrape ran, in ISO format.
+- `nickname`: extracted nickname, or `Unknown` when the page does not provide one.
+- `stats`: mapping of statistic labels to displayed values.
+- `positions`: list of rows with `symbol`, `entry_price`, `mark_price`, `pnl`, `roe`, and the position row's displayed `timestamp`.
 
-The scraper uses Scrapling's StealthyFetcher with adaptive mode enabled:
+For multiple users, the JSON output maps each UID to its user record. CSV contains one row per extracted position. The advanced multi-user CSV also includes `user_id` and `nickname` columns. A positions CSV is not written when no position rows are found. If the page request fails or the scraper cannot return a user record, the command prints an error and does not save that user's JSON.
 
-```python
-from scrapling.fetchers import StealthyFetcher
-StealthyFetcher.adaptive = True
+The page selectors depend on Binance's current page structure. Site changes, unavailable pages, or rate limiting can result in missing or incomplete fields; the scraper does not guarantee a complete position history.
 
-# Fetch website content stealthily
-page = StealthyFetcher.fetch('https://example.com', headless=True, network_idle=True)
+## Use responsibly
 
-# Extract data with auto_save for resilience against site changes
-elements = page.css('.some-class', auto_save=True)
-```
-
-## Notes
-
-- The script includes a delay between requests to avoid rate limiting
-- Adaptive scraping helps survive website design changes
-- Error handling is implemented to catch and report issues during scraping
-
-## Disclaimer
-
-This tool is for educational purposes only. Please respect Binance's terms of service and rate limits when using this scraper.
+Respect Binance's terms, rate limits, and applicable privacy rules. Use encrypted UIDs and scrape only data you are authorized to access. The scripts include delays between user-page requests, but those delays do not guarantee that requests will be accepted.
